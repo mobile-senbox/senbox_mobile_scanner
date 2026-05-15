@@ -353,6 +353,19 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 #endif
     }
 
+#if os(iOS)
+    private func configureVideoConnection(_ connection: AVCaptureConnection, videoOrientation: AVCaptureVideoOrientation? = nil) {
+        if connection.isVideoOrientationSupported {
+            connection.videoOrientation = videoOrientation ?? getVideoOrientation()
+        }
+
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = false
+        }
+    }
+#endif
+
     func start(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         if (device != nil || captureSession != nil) {
             result(FlutterError(code: MobileScannerErrorCodes.ALREADY_STARTED_ERROR,
@@ -453,13 +466,13 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         let deviceVideoOrientation = self.getVideoOrientation()
 
         if let connection = videoOutput.connections.first {
+#if os(iOS)
+            configureVideoConnection(connection, videoOrientation: deviceVideoOrientation)
+#else
             if connection.isVideoOrientationSupported {
                 connection.videoOrientation = deviceVideoOrientation
             }
-
-            if position == .front && connection.isVideoMirroringSupported {
-                connection.isVideoMirrored = true
-            }
+#endif
         }
 
         captureSession!.commitConfiguration()
@@ -723,9 +736,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         let newVideoOrientation = getVideoOrientation()
 
         for connection in videoOutput.connections {
-            if connection.isVideoOrientationSupported {
-                connection.videoOrientation = newVideoOrientation
-            }
+            configureVideoConnection(connection, videoOrientation: newVideoOrientation)
         }
     }
 #endif
