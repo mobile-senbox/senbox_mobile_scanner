@@ -75,10 +75,35 @@ void main() {
         ),
       );
     });
+
+    test('coalesces concurrent toggle direction requests', () async {
+      final platform = FakeMobileScannerPlatform();
+      MobileScannerPlatform.instance = platform;
+
+      final controller = MobileScannerController(autoStart: false)..attach();
+
+      await controller.start();
+
+      final firstSwitch = controller.switchCamera();
+      final secondSwitch = controller.switchCamera();
+
+      await Future.wait([firstSwitch, secondSwitch]);
+
+      expect(platform.stopCount, 1);
+      expect(
+        platform.startCalls.map((options) => options.cameraDirection),
+        [CameraFacing.back, CameraFacing.front],
+      );
+      expect(controller.value.cameraDirection, CameraFacing.front);
+    });
   });
 }
 
 class FakeMobileScannerPlatform extends MobileScannerPlatform {
+  final List<StartOptions> startCalls = [];
+  int stopCount = 0;
+  CameraFacing currentCameraDirection = CameraFacing.back;
+
   @override
   Stream<BarcodeCapture?> get barcodesStream => const Stream.empty();
 
@@ -91,11 +116,14 @@ class FakeMobileScannerPlatform extends MobileScannerPlatform {
 
   @override
   Future<MobileScannerViewAttributes> start(StartOptions startOptions) {
+    startCalls.add(startOptions);
+    currentCameraDirection = startOptions.cameraDirection;
+
     return Future.value(
-      const MobileScannerViewAttributes(
-        cameraDirection: CameraFacing.back,
+      MobileScannerViewAttributes(
+        cameraDirection: currentCameraDirection,
         currentTorchMode: TorchState.unavailable,
-        size: Size(200, 200),
+        size: const Size(200, 200),
         numberOfCameras: 3,
         initialDeviceOrientation: DeviceOrientation.portraitUp,
       ),
@@ -109,6 +137,13 @@ class FakeMobileScannerPlatform extends MobileScannerPlatform {
       CameraLensType.wide,
       CameraLensType.zoom,
     });
+  }
+
+  @override
+  Future<void> stop() {
+    stopCount++;
+
+    return Future.value();
   }
 
   @override

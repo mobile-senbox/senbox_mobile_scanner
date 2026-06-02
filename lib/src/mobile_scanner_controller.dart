@@ -149,6 +149,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   StreamSubscription<double>? _zoomScaleSubscription;
   StreamSubscription<DeviceOrientation>? _deviceOrientationSubscription;
 
+  Future<void>? _cameraSwitchFuture;
   bool _isDisposed = false;
   // This completer keeps track of whether the MobileScanner widget,
   // that is attached to this controller,
@@ -542,7 +543,24 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
   /// types available.
   Future<void> switchCamera([
     SwitchCameraOption option = const ToggleDirection(),
-  ]) async {
+  ]) {
+    final inFlightSwitch = _cameraSwitchFuture;
+
+    if (inFlightSwitch != null) {
+      return inFlightSwitch;
+    }
+
+    final switchFuture = _switchCamera(option);
+    _cameraSwitchFuture = switchFuture;
+
+    return switchFuture.whenComplete(() {
+      if (identical(_cameraSwitchFuture, switchFuture)) {
+        _cameraSwitchFuture = null;
+      }
+    });
+  }
+
+  Future<void> _switchCamera(SwitchCameraOption option) async {
     _throwIfNotInitialized();
 
     switch (option) {
@@ -576,20 +594,23 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
       return;
     }
 
-    await stop();
+    final targetDirection = switch (cameraDirection) {
+      CameraFacing.front => CameraFacing.back,
+      CameraFacing.back => CameraFacing.front,
+      CameraFacing.external || CameraFacing.unknown => null,
+    };
 
-    switch (value.cameraDirection) {
-      case CameraFacing.front:
-        return start(cameraDirection: CameraFacing.back);
-      case CameraFacing.back:
-        return start(cameraDirection: CameraFacing.front);
-      case CameraFacing.external:
-      case CameraFacing.unknown:
-        return;
+    if (targetDirection == null) {
+      return;
     }
+
+    await stop();
+    return start(cameraDirection: targetDirection);
   }
 
   Future<void> _toggleLensType() async {
+    final cameraDirection = value.cameraDirection;
+
     // Fetch supported lenses fresh each time to handle dynamic camera changes
     // (e.g., external cameras being attached/detached).
     final supportedLenses = await getSupportedLenses();
@@ -637,7 +658,7 @@ class MobileScannerController extends ValueNotifier<MobileScannerState> {
 
     await stop();
     return start(
-      cameraDirection: value.cameraDirection,
+      cameraDirection: cameraDirection,
       cameraLensType: nextLens,
     );
   }
